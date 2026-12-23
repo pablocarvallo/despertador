@@ -186,9 +186,11 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;margin:14
   /* ---------- Sonido ---------- */
   var audio = $('audio'), armed = false, arming = false, ringing = 0;
   audio.src = 'sounds/' + S.sound + '.mp3';
-  function arm() { // iOS solo permite sonar después de un toque
+  function arm() { // iOS solo permite sonar después de un toque; se activa en silencio
     if (armed || arming || ringing) return;
     arming = true;
+    setTimeout(function () { arming = false; }, 1500);
+    audio.muted = true;
     var p = audio.play();
     var ok = function () {
       arming = false; armed = true;
@@ -197,6 +199,9 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;margin:14
     };
     if (p && p.then) p.then(ok).catch(function () { arming = false; }); else ok();
   }
+  // Fuera de la pantalla de alarma nunca debe quedar nada sonando
+  function hush() { if (!ringing && !audio.paused) audio.pause(); }
+  audio.addEventListener('playing', function () { if (!ringing) { armed = true; audio.pause(); render(); } });
   function restart() { audio.currentTime = LOOP[S.sound]; var p = audio.play(); if (p && p.catch) p.catch(function () { }); }
   audio.addEventListener('ended', function () { if (ringing) restart(); });
 
@@ -204,12 +209,14 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;margin:14
     if (ringing) return;
     ringing = Date.now();
     $('ringing').hidden = false;
+    audio.muted = false;
     try { audio.currentTime = 0; } catch (e) { }
     var p = audio.play();
     if (p && p.catch) p.catch(function () { });
   }
   function stopRing() {
     ringing = 0;
+    audio.muted = true;
     audio.pause();
     $('ringing').hidden = true;
     render();
@@ -391,10 +398,14 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;margin:14
   panel.addEventListener('click', showPanel);
 
   $('awake').addEventListener('change', function () { S.awake = this.checked; save(); keepAwake(); showPanel(); });
-  $('snooze').addEventListener('click', function () { S.snoozeUntil = Date.now() + SNOOZE * 60000; save(); stopRing(); });
-  $('stop').addEventListener('click', function () { S.snoozeUntil = null; save(); stopRing(); });
+  function press(id, fn) {
+    $(id).addEventListener('touchend', function (e) { e.preventDefault(); fn(); });
+    $(id).addEventListener('click', fn);
+  }
+  press('snooze', function () { if (!ringing) return; S.snoozeUntil = Date.now() + SNOOZE * 60000; save(); stopRing(); });
+  press('stop', function () { if (!ringing) return; S.snoozeUntil = null; save(); stopRing(); });
 
-  function gesture() { arm(); keepAwake(); }
+  function gesture() { hush(); arm(); keepAwake(); }
   document.addEventListener('touchend', gesture, true);
   document.addEventListener('click', gesture, true);
   document.addEventListener('visibilitychange', function () {
@@ -410,6 +421,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;display:block;margin:14
 
   function tick() {
     check(Date.now());
+    hush();
     render();
     if (armed) keepAwake();
     setTimeout(tick, 1000 - (Date.now() % 1000) + 15);
